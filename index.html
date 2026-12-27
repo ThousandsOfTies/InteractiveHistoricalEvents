@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>いろいろ年表 Earth — 人類史ビリヤード空間プロトタイプ</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Top Google Earth HUD -->
+    <header class="topbar">
+      <div class="brand">
+        <span>🌍 いろいろ年表 Earth</span>
+        <span class="brand-badge">UI Prototype</span>
+      </div>
+
+      <div class="divider"></div>
+
+      <!-- T軸ロール（時間軸固定で地域 ↔ 分野を回す） -->
+      <div class="roll-box" title="時間軸(T)を固定したまま、見る次元を地域(0°)から分野(90°)へ回転します">
+        <button class="ctrl-btn mini active" id="btn-roll-region">地域</button>
+        <svg class="roll-gizmo" viewBox="-16 -16 32 32" aria-hidden="true">
+          <circle r="13" fill="none" stroke="currentColor" stroke-opacity="0.25" stroke-dasharray="2 2" />
+          <g id="gizmo-rot" fill="none" stroke-width="2.2" stroke-linecap="round">
+            <path d="M0 0 V-11 M-3 -8 L0 -11 L3 -8" stroke="#4f86f7" />
+            <path d="M0 0 H11 M8 -3 L11 0 L8 3" stroke="#10b981" />
+          </g>
+          <circle r="2.6" fill="currentColor" />
+        </svg>
+        <input type="range" id="roll-slider" min="0" max="90" value="0" aria-label="T軸ロール角度" />
+        <span class="roll-deg" id="roll-deg">0°</span>
+        <button class="ctrl-btn mini" id="btn-roll-field">分野</button>
+      </div>
+
+      <!-- 第3次元（色分け） -->
+      <div class="ctrl-group">
+        <span class="ctrl-label">色:</span>
+        <select class="ctrl-select" id="color-select" aria-label="色で表す次元">
+          <option value="auto">自動（3次元）</option>
+          <option value="region">地域で色分け</option>
+          <option value="field">分野で色分け</option>
+          <option value="hops">跳ね数（影響距離）</option>
+        </select>
+      </div>
+
+      <!-- 縮尺切替 -->
+      <div class="ctrl-group" title="スマート伸縮：古代〜現代を1画面で見やすく / 等間隔：時間の本当の長さを体感">
+        <button class="ctrl-btn mini active" id="btn-scale-smart">スマート縮尺</button>
+        <button class="ctrl-btn mini" id="btn-scale-linear">等間隔リアル</button>
+      </div>
+
+      <div class="spacer"></div>
+
+      <!-- 2点つなぎ・検索・テーマ -->
+      <button class="ctrl-btn" id="btn-bridge" title="2つの出来事を選んで、異分野を越えた最短のビリヤード連鎖を探します">🔗 2点つなぎ</button>
+
+      <div class="search-wrap">
+        <input type="text" class="search-input" id="search-input" placeholder="🔍 出来事・王朝を検索..." autocomplete="off" />
+        <div class="search-results" id="search-results"></div>
+      </div>
+
+      <button class="ctrl-btn" id="btn-theme" title="宇宙ダーク / 地図帳ライト切替">☀️ 地図帳</button>
+    </header>
+
+    <!-- 探索ジャンププリセット専用バー -->
+    <div class="preset-bar" id="preset-bar">
+      <span class="preset-bar-label">探索の入口:</span>
+    </div>
+
+    <!-- Main Interactive Spatial Canvas -->
+    <main class="stage">
+      <canvas id="earth-canvas"></canvas>
+
+      <!-- 2点つなぎ案内バナー -->
+      <div class="bridge-banner" id="bridge-banner">
+        <span id="bridge-banner-text"></span>
+        <button class="ctrl-btn mini" id="bridge-cancel">終了</button>
+      </div>
+
+      <!-- 右フローティング・インスペクタ -->
+      <aside class="inspector" id="inspector" aria-live="polite">
+        <div class="insp-head">
+          <div class="insp-icon" id="insp-icon">🌍</div>
+          <div class="insp-title-wrap">
+            <div class="insp-year" id="insp-year"></div>
+            <div class="insp-title" id="insp-title"></div>
+            <div class="insp-tags" id="insp-tags"></div>
+          </div>
+          <button class="insp-close" id="insp-close" aria-label="閉じる">✕</button>
+        </div>
+        <div class="insp-body" id="insp-body"></div>
+      </aside>
+    </main>
+
+    <!-- Bottom Google Earth Altitude + Minimap + Playhead -->
+    <footer class="bottombar">
+      <div class="altitude-box">
+        <div class="alt-level" id="alt-level">🛰️ 高度 Lv.1：人類史マクロ</div>
+        <div class="alt-range" id="alt-range">前3500年 〜 2026年</div>
+      </div>
+
+      <div class="ctrl-group">
+        <button class="ctrl-btn mini" id="btn-zoom-out" title="ズームアウト">−</button>
+        <button class="ctrl-btn mini" id="btn-zoom-in" title="ズームイン">＋</button>
+        <button class="ctrl-btn mini" id="btn-zoom-all" title="人類史全体に戻る">全体</button>
+      </div>
+
+      <div class="minimap-wrap" title="クリックまたはドラッグで表示位置をジャンプ">
+        <canvas id="minimap-canvas"></canvas>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="ctrl-group">
+        <button class="ctrl-btn active" id="btn-bands" title="王朝・時代の帯の表示切替">▬ 時代の帯</button>
+        <button class="ctrl-btn" id="btn-play" title="表示範囲の時間を再生し、ビリヤード波及を観察">▶ 時間再生</button>
+        <button class="ctrl-btn" id="btn-legend">？ 見方</button>
+      </div>
+    </footer>
+
+    <!-- 見方・凡例ポップオーバー -->
+    <div class="legend-popover" id="legend-popover">
+      <h4>🎱 この空間の歩き方</h4>
+      <div>・<b>ホイール</b>：カーソル位置へ連続ズーム（寄るほど細かい出来事が出現）</div>
+      <div>・<b>ドラッグ / ダブルクリック</b>：自由に飛び回る・一気に寄る</div>
+      <div>・<b>上のスライダー</b>：時間を固定したまま「地域 ↔ 分野」へ回転</div>
+      <div>・<b>帯の端の白い○</b>：時代が始まった／終わった「境目」をクリック</div>
+      <h4 style="margin-top:9px">矢印の色の意味</h4>
+      <div class="legend-row"><span class="legend-line" style="background:#22c55e"></span>可能にした（技術・土台）</div>
+      <div class="legend-row"><span class="legend-line" style="background:#f59e0b"></span>必要を生んだ（課題・需要）</div>
+      <div class="legend-row"><span class="legend-line" style="background:#38bdf8"></span>広げた・加速した</div>
+      <div class="legend-row"><span class="legend-line" style="background:#f43f5e"></span>対立・問題・副作用を生んだ</div>
+      <div class="legend-row"><span class="legend-line" style="background:#c084fc"></span>元の分野へ跳ね返った</div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="engine.js"></script>
+  <script src="ui.js"></script>
+</body>
+</html>
