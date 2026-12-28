@@ -50,8 +50,8 @@ html, body {
   height: 52px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 14px;
+  gap: 8px;
+  padding: 0 12px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
   backdrop-filter: blur(10px);
@@ -89,11 +89,11 @@ html, body {
 .roll-box {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   background: var(--chip-bg);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 4px 9px;
+  padding: 4px 7px;
 }
 
 .roll-gizmo {
@@ -103,7 +103,7 @@ html, body {
 }
 
 .roll-box input[type="range"] {
-  width: 112px;
+  width: 92px;
   accent-color: var(--accent);
   cursor: grab;
 }
@@ -166,7 +166,7 @@ html, body {
   white-space: nowrap;
 }
 
-.spacer { flex: 1; }
+.spacer { flex: 1; min-width: 0; }
 
 /* 検索ボックス */
 .search-wrap {
@@ -174,7 +174,7 @@ html, body {
 }
 .search-input {
   height: 30px;
-  width: 168px;
+  width: 148px;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--chip-bg);
@@ -185,7 +185,7 @@ html, body {
 }
 .search-input:focus {
   border-color: var(--accent);
-  width: 210px;
+  width: 184px;
   transition: width 0.2s;
 }
 .search-results {
@@ -1130,7 +1130,12 @@ body.light .qa-send { color: #ffffff; }
 .legend-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
 .legend-line { width: 22px; height: 3px; border-radius: 2px; flex-shrink: 0; }
 
-@media (max-width: 1020px) {
+@media (max-width: 1240px) {
+  .brand-badge { display: none; }
+  .topbar { gap: 6px; padding: 0 10px; }
+}
+
+@media (max-width: 1120px) {
   .topbar { flex-wrap: wrap; height: auto; padding: 6px 10px; gap: 6px; }
   .altitude-box { min-width: 170px; }
 }
