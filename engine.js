@@ -156,6 +156,8 @@ window.HistoryEarthEngine = (function () {
       this.hitEvents = [];
       this.hitNotches = [];
       this.hitBands = [];
+      this.hitLinks = [];
+      this.hitLinkPills = [];
 
       // マウス操作状態
       this.dragging = false;
@@ -359,6 +361,52 @@ window.HistoryEarthEngine = (function () {
       this.hopInfo = this._computeHops(id, 3);
       if (triggerPulse) this.triggerBilliard(id);
       if (this.cb.onSelect) this.cb.onSelect(this.selected, this.hopInfo);
+    }
+
+    selectEventDeep(id) {
+      if (!id || !this.eventMap[id]) return;
+      this.bridgePath = null;
+      this.selected = { kind: 'event-deep', id };
+      this.hopInfo = this._computeHops(id, 3);
+      if (this.cb.onSelect) this.cb.onSelect(this.selected, this.hopInfo);
+    }
+
+    selectLink(link, returnEventId = null) {
+      if (!link || !this.eventMap[link.from] || !this.eventMap[link.to]) return;
+      this.bridgePath = null;
+      this.hopInfo = null;
+      this.selected = {
+        kind: 'link',
+        link,
+        returnEventId: returnEventId || link.from,
+      };
+      this.triggerLinkPulse(link);
+      if (this.cb.onSelect) this.cb.onSelect(this.selected, null);
+    }
+
+    triggerLinkPulse(link) {
+      if (!link) return;
+      const fromEv = this.eventMap[link.from];
+      if (!fromEv) return;
+      const lt = DATA.LINK_TYPES[link.type] || DATA.LINK_TYPES.enable;
+      const fPos = this._getEventPos(fromEv);
+      this.ripples.push({
+        year: fromEv.year,
+        y: fPos.y,
+        r: 6,
+        maxR: 48,
+        alpha: 0.92,
+        color: lt.color,
+      });
+      this.pulses = [{
+        link,
+        t: 0,
+        speed: 0.95,
+        delay: 0,
+        hop: 0,
+        color: lt.color,
+        reverse: false,
+      }];
     }
 
     selectBand(id) {
@@ -709,8 +757,10 @@ window.HistoryEarthEngine = (function () {
 
     _getEventVisibility(ev, alt) {
       // 選択・ホバー・パス上のイベントは常にフル表示
-      if (this.selected?.kind === 'event' && this.selected.id === ev.id) return 1;
+      if ((this.selected?.kind === 'event' || this.selected?.kind === 'event-deep') && this.selected.id === ev.id) return 1;
+      if (this.selected?.kind === 'link' && (this.selected.link.from === ev.id || this.selected.link.to === ev.id)) return 1;
       if (this.hovered?.kind === 'event' && this.hovered.id === ev.id) return 1;
+      if (this.hovered?.kind === 'link' && (this.hovered.link.from === ev.id || this.hovered.link.to === ev.id)) return 1;
       if (this.bridgePath?.nodes.has(ev.id)) return 1;
       if (this.hopInfo && (this.hopInfo.upstream.has(ev.id) || this.hopInfo.downstream.has(ev.id))) return 1;
 
@@ -1143,17 +1193,43 @@ window.HistoryEarthEngine = (function () {
       ctx.restore();
     }
 
+    _getLinkCurve(l) {
+      const a = this.eventMap[l.from];
+      const b = this.eventMap[l.to];
+      if (!a || !b) return null;
+      const p1 = this._getEventPos(a);
+      const p2 = this._getEventPos(b);
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const isFeedback = l.type === 'feedback' || dx < -10;
+      const bendMag = Math.min(96, Math.abs(dx) * 0.28 + 30);
+      const bend = isFeedback ? bendMag * 1.15 : (dy >= 0 ? -bendMag * 0.72 : bendMag * 0.72);
+      const cx = (p1.x + p2.x) / 2;
+      const cy = (p1.y + p2.y) / 2 + bend;
+      const mx = 0.25 * p1.x + 0.5 * cx + 0.25 * p2.x;
+      const my = 0.25 * p1.y + 0.5 * cy + 0.25 * p2.y;
+      return { p1, p2, cx, cy, mx, my, dx, dy };
+    }
+
     _drawLinks(ctx, th, alt) {
+      this.hitLinks = [];
+      this.hitLinkPills = [];
+
       ctx.save();
       ctx.beginPath();
       ctx.rect(LEFT_GUTTER, TOP_AXIS_H, this.width - LEFT_GUTTER, this.height - TOP_AXIS_H);
       ctx.clip();
 
-      const activeSet = this.bridgePath
-        ? this.bridgePath.links
-        : this.hopInfo
-          ? this.hopInfo.links
-          : null;
+      const selLink = this.selected?.kind === 'link' ? this.selected.link : null;
+      const hovLink = this.hovered?.kind === 'link' ? this.hovered.link : null;
+
+      const activeSet = selLink
+        ? new Set([selLink])
+        : this.bridgePath
+          ? this.bridgePath.links
+          : this.hopInfo
+            ? this.hopInfo.links
+            : null;
 
       // ホバー中の直接リンクもプレビュー表示
       let hoverLinks = null;
@@ -1164,36 +1240,33 @@ window.HistoryEarthEngine = (function () {
         ]);
       }
 
+      const maxRight = this.width - this.rightInset - 12;
+
       const drawCurve = (l, highlight, direct) => {
-        const a = this.eventMap[l.from];
-        const b = this.eventMap[l.to];
-        if (!a || !b) return;
-        const p1 = this._getEventPos(a);
-        const p2 = this._getEventPos(b);
+        const cv = this._getLinkCurve(l);
+        if (!cv) return;
+        const { p1, p2, cx, cy, mx, my, dx, dy } = cv;
         if ((p1.x < LEFT_GUTTER - 200 && p2.x < LEFT_GUTTER - 200) ||
             (p1.x > this.width + 200 && p2.x > this.width + 200)) return;
 
         const lt = DATA.LINK_TYPES[l.type] || DATA.LINK_TYPES.enable;
-        const dx = p2.x - p1.x;
-        const dy = p2.y - p1.y;
-        const isFeedback = l.type === 'feedback' || dx < -10;
-        const bendMag = Math.min(96, Math.abs(dx) * 0.28 + 30);
-        const bend = isFeedback ? bendMag * 1.15 : (dy >= 0 ? -bendMag * 0.72 : bendMag * 0.72);
-        const cx = (p1.x + p2.x) / 2;
-        const cy = (p1.y + p2.y) / 2 + bend;
+        const isSelLink = selLink === l;
+        const isHovLink = hovLink === l;
 
         ctx.save();
         if (highlight) {
-          ctx.strokeStyle = hexToRgba(lt.color, direct ? 0.95 : 0.55);
-          ctx.lineWidth = direct ? 2.8 : 1.7;
+          const strong = direct || isSelLink || isHovLink;
+          ctx.strokeStyle = hexToRgba(lt.color, strong ? 0.98 : 0.55);
+          ctx.lineWidth = isSelLink ? 3.8 : (isHovLink ? 3.2 : (direct ? 2.8 : 1.7));
           if (lt.dash.length) ctx.setLineDash(lt.dash);
-          if (direct) {
+          if (strong) {
             ctx.shadowColor = lt.color;
-            ctx.shadowBlur = 8;
+            ctx.shadowBlur = isSelLink ? 14 : (isHovLink ? 11 : 8);
           }
+          this.hitLinks.push({ link: l, p1, cx, cy, p2, direct });
         } else {
-          ctx.strokeStyle = th.ghostEdge;
-          ctx.lineWidth = 1;
+          ctx.strokeStyle = isHovLink ? hexToRgba(lt.color, 0.72) : th.ghostEdge;
+          ctx.lineWidth = isHovLink ? 2.2 : 1;
         }
 
         ctx.beginPath();
@@ -1205,13 +1278,13 @@ window.HistoryEarthEngine = (function () {
         if (highlight) {
           ctx.setLineDash([]);
           ctx.shadowBlur = 0;
-          // 終点から少し手前(t=0.92)の接線方向
+          // 終点から少し手前(t=0.88)の接線方向
           const t = 0.88;
           const ax = (1 - t) * (1 - t) * p1.x + 2 * (1 - t) * t * cx + t * t * p2.x;
           const ay = (1 - t) * (1 - t) * p1.y + 2 * (1 - t) * t * cy + t * t * p2.y;
           const ang = Math.atan2(p2.y - ay, p2.x - ax);
-          const sz = direct ? 8 : 6;
-          ctx.fillStyle = hexToRgba(lt.color, direct ? 0.95 : 0.6);
+          const sz = isSelLink ? 9.5 : (direct || isHovLink ? 8 : 6);
+          ctx.fillStyle = hexToRgba(lt.color, direct || isSelLink || isHovLink ? 0.98 : 0.6);
           ctx.beginPath();
           ctx.moveTo(ax + Math.cos(ang) * 4, ay + Math.sin(ang) * 4);
           ctx.lineTo(ax - Math.cos(ang - 0.55) * sz, ay - Math.sin(ang - 0.55) * sz);
@@ -1219,23 +1292,23 @@ window.HistoryEarthEngine = (function () {
           ctx.closePath();
           ctx.fill();
 
-          // 直接リンクの動詞タグ（「可能にした」等の具体動詞）
-          if (direct && Math.hypot(dx, dy) > 85) {
-            const mx = 0.25 * p1.x + 0.5 * cx + 0.25 * p2.x;
-            const my = 0.25 * p1.y + 0.5 * cy + 0.25 * p2.y;
-            if (mx > LEFT_GUTTER + 30 && mx < this.width - 30) {
+          // 直接リンク・選択中リンクの動詞タグ（「可能にした」等の具体動詞・クリックでLv.2）
+          if ((isSelLink || (direct && Math.hypot(dx, dy) > 85) || isHovLink)) {
+            if (mx > LEFT_GUTTER + 24 && mx < Math.max(LEFT_GUTTER + 60, maxRight)) {
               ctx.font = '700 10.5px "Yu Gothic UI", "Meiryo", sans-serif';
               const tw = ctx.measureText(l.verb).width + 12;
+              const px = clamp(mx - tw / 2, LEFT_GUTTER + 6, Math.max(LEFT_GUTTER + 6, maxRight - tw));
               ctx.fillStyle = th.pillBg;
-              this._roundRect(ctx, mx - tw / 2, my - 9, tw, 18, 9);
+              this._roundRect(ctx, px, my - 9, tw, 18, 9);
               ctx.fill();
-              ctx.strokeStyle = hexToRgba(lt.color, 0.85);
-              ctx.lineWidth = 1.2;
+              ctx.strokeStyle = isSelLink ? '#fbbf24' : hexToRgba(lt.color, isHovLink ? 1 : 0.85);
+              ctx.lineWidth = isSelLink || isHovLink ? 1.8 : 1.2;
               ctx.stroke();
               ctx.fillStyle = th.text;
               ctx.textAlign = 'center';
               ctx.textBaseline = 'middle';
-              ctx.fillText(l.verb, mx, my + 0.5);
+              ctx.fillText(l.verb, px + tw / 2, my + 0.5);
+              this.hitLinkPills.push({ link: l, x: px - 4, y: my - 11, w: tw + 8, h: 22 });
             }
           }
         }
@@ -1248,14 +1321,23 @@ window.HistoryEarthEngine = (function () {
           if (hoverLinks && hoverLinks.has(l)) continue;
           drawCurve(l, false, false);
         }
+      } else if (this.showGhostLinks && selLink) {
+        // Lv.2 矢印の顕微鏡では他リンクをさらに薄く残して文脈を保つ
+        ctx.save();
+        ctx.globalAlpha = 0.25;
+        for (const l of DATA.LINKS) {
+          if (l === selLink) continue;
+          drawCurve(l, false, false);
+        }
+        ctx.restore();
       }
 
       // ハイライトリンク
       const hiSet = activeSet || hoverLinks;
       if (hiSet) {
-        const rootId = this.bridgePath ? null : (this.hopInfo?.root || this.hovered?.id);
+        const rootId = (this.bridgePath || selLink) ? null : (this.hopInfo?.root || this.hovered?.id);
         for (const l of hiSet) {
-          const isDirect = this.bridgePath
+          const isDirect = (this.bridgePath || selLink)
             ? true
             : (l.from === rootId || l.to === rootId);
           drawCurve(l, true, isDirect);
@@ -1283,18 +1365,9 @@ window.HistoryEarthEngine = (function () {
       // 光の玉（ビリヤード・パルス）
       for (const p of this.pulses) {
         if (p.delay > 0) continue;
-        const a = this.eventMap[p.link.from];
-        const b = this.eventMap[p.link.to];
-        if (!a || !b) continue;
-        const p1 = this._getEventPos(a);
-        const p2 = this._getEventPos(b);
-        const dx = p2.x - p1.x;
-        const dy = p2.y - p1.y;
-        const isFeedback = p.link.type === 'feedback' || dx < -10;
-        const bendMag = Math.min(96, Math.abs(dx) * 0.28 + 30);
-        const bend = isFeedback ? bendMag * 1.15 : (dy >= 0 ? -bendMag * 0.72 : bendMag * 0.72);
-        const cx = (p1.x + p2.x) / 2;
-        const cy = (p1.y + p2.y) / 2 + bend;
+        const cv = this._getLinkCurve(p.link);
+        if (!cv) continue;
+        const { p1, p2, cx, cy } = cv;
 
         const tt = p.reverse ? (1 - p.t) : p.t;
         const bx = (1 - tt) * (1 - tt) * p1.x + 2 * (1 - tt) * tt * cx + tt * tt * p2.x;
@@ -1316,7 +1389,9 @@ window.HistoryEarthEngine = (function () {
     }
 
     _drawEvents(ctx, th, alt) {
-      const hasFocus = Boolean(this.bridgePath || this.hopInfo);
+      const selLink = this.selected?.kind === 'link' ? this.selected.link : null;
+      const hovLink = this.hovered?.kind === 'link' ? this.hovered.link : null;
+      const hasFocus = Boolean(this.bridgePath || this.hopInfo || selLink);
       ctx.save();
       ctx.beginPath();
       ctx.rect(LEFT_GUTTER, TOP_AXIS_H, this.width - LEFT_GUTTER, this.height - TOP_AXIS_H);
@@ -1327,8 +1402,8 @@ window.HistoryEarthEngine = (function () {
 
       // 重要度・選択順に並べて大事なものを優先描画
       const sorted = [...DATA.EVENTS].sort((a, b) => {
-        const aFocus = (this.selected?.id === a.id || this.bridgePath?.nodes.has(a.id)) ? 10 : 0;
-        const bFocus = (this.selected?.id === b.id || this.bridgePath?.nodes.has(b.id)) ? 10 : 0;
+        const aFocus = (this.selected?.id === a.id || (selLink && (selLink.from === a.id || selLink.to === a.id)) || this.bridgePath?.nodes.has(a.id)) ? 10 : 0;
+        const bFocus = (this.selected?.id === b.id || (selLink && (selLink.from === b.id || selLink.to === b.id)) || this.bridgePath?.nodes.has(b.id)) ? 10 : 0;
         if (aFocus !== bFocus) return aFocus - bFocus;
         return b.tier - a.tier; // tier1を最後に（手前に）描画
       });
@@ -1340,28 +1415,30 @@ window.HistoryEarthEngine = (function () {
         const pos = this._getEventPos(ev);
         if (pos.x < LEFT_GUTTER - 30 || pos.x > this.width + 30) continue;
 
-        const isSel = this.selected?.kind === 'event' && this.selected.id === ev.id;
+        const isSel = (this.selected?.kind === 'event' || this.selected?.kind === 'event-deep') && this.selected.id === ev.id;
+        const isLinkEnd = Boolean(selLink && (selLink.from === ev.id || selLink.to === ev.id));
+        const isHovLinkEnd = Boolean(hovLink && (hovLink.from === ev.id || hovLink.to === ev.id));
         const isHov = this.hovered?.kind === 'event' && this.hovered.id === ev.id;
         const isBridgeA = this.bridgeA === ev.id;
         const isInPath = this.bridgePath?.nodes.has(ev.id);
         const isConnected = this.hopInfo && (this.hopInfo.upstream.has(ev.id) || this.hopInfo.downstream.has(ev.id));
 
         let alpha = vis;
-        if (hasFocus && !isSel && !isHov && !isInPath && !isConnected && !isBridgeA) {
-          alpha *= 0.22;
+        if (hasFocus && !isSel && !isLinkEnd && !isHov && !isHovLinkEnd && !isInPath && !isConnected && !isBridgeA) {
+          alpha *= selLink ? 0.2 : 0.22;
         }
 
         const col = this._getEventColor(ev);
         const baseR = ev.tier === 1 ? 17 : ev.tier === 2 ? 14.5 : 12.5;
-        const r = baseR * pos.scale * (isSel || isHov ? 1.2 : 1.0);
+        const r = baseR * pos.scale * (isSel || isHov || isLinkEnd ? 1.2 : 1.0);
 
         ctx.save();
         ctx.globalAlpha = alpha;
 
         // 選択／接続時のグロー
-        if (isSel || isInPath || isBridgeA) {
-          ctx.shadowColor = isSel || isBridgeA ? '#fbbf24' : col;
-          ctx.shadowBlur = isSel ? 18 : 10;
+        if (isSel || isLinkEnd || isInPath || isBridgeA) {
+          ctx.shadowColor = isSel || isBridgeA || isLinkEnd ? '#fbbf24' : col;
+          ctx.shadowBlur = isSel || isLinkEnd ? 16 : 10;
         }
 
         // アイコン丸バッジ
@@ -1369,8 +1446,8 @@ window.HistoryEarthEngine = (function () {
         ctx.arc(pos.x, pos.y, r, 0, Math.PI * 2);
         ctx.fillStyle = th.nodeBg;
         ctx.fill();
-        ctx.lineWidth = isSel || isBridgeA ? 3.2 : (isConnected || isInPath ? 2.4 : 1.8);
-        ctx.strokeStyle = isSel || isBridgeA ? '#fbbf24' : col;
+        ctx.lineWidth = isSel || isBridgeA || isLinkEnd ? 3.2 : (isConnected || isInPath || isHovLinkEnd ? 2.4 : 1.8);
+        ctx.strokeStyle = isSel || isBridgeA || isLinkEnd ? '#fbbf24' : col;
         ctx.stroke();
         ctx.shadowBlur = 0;
 
@@ -1397,10 +1474,10 @@ window.HistoryEarthEngine = (function () {
         }
 
         // ラベル描画（衝突回避付き）
-        const mustLabel = isSel || isHov || isInPath || isBridgeA || (isConnected && vis > 0.6);
+        const mustLabel = isSel || isLinkEnd || isHov || isHovLinkEnd || isInPath || isBridgeA || (isConnected && vis > 0.6);
         const allowLabel = mustLabel || (vis > 0.65 && (ev.tier === 1 || alt.level >= 2));
         if (allowLabel) {
-          ctx.font = `${isSel || ev.tier === 1 ? 700 : 600} 11px "Yu Gothic UI", "Meiryo", sans-serif`;
+          ctx.font = `${isSel || isLinkEnd || ev.tier === 1 ? 700 : 600} 11px "Yu Gothic UI", "Meiryo", sans-serif`;
           const textW = ctx.measureText(ev.name).width + 10;
           const maxRight = this.width - this.rightInset - 8;
           const lx = clamp(pos.x - textW / 2, LEFT_GUTTER + 6, Math.max(LEFT_GUTTER + 6, maxRight - textW));
@@ -1416,8 +1493,8 @@ window.HistoryEarthEngine = (function () {
             ctx.fillStyle = th.pillBg;
             this._roundRect(ctx, lx, ly, textW, lh, 5);
             ctx.fill();
-            ctx.strokeStyle = isSel ? '#fbbf24' : th.pillBorder;
-            ctx.lineWidth = isSel ? 1.4 : 0.8;
+            ctx.strokeStyle = isSel || isLinkEnd ? '#fbbf24' : th.pillBorder;
+            ctx.lineWidth = isSel || isLinkEnd ? 1.4 : 0.8;
             ctx.stroke();
             ctx.fillStyle = th.text;
             ctx.textAlign = 'center';
@@ -1445,6 +1522,15 @@ window.HistoryEarthEngine = (function () {
         title = `${ev.icon} ${ev.name}（${ev.displayYear}）`;
         sub = ev.tagline;
         accent = this._getEventColor(ev);
+      } else if (h.kind === 'link') {
+        const l = h.link;
+        const a = this.eventMap[l.from];
+        const b = this.eventMap[l.to];
+        if (!a || !b) return;
+        const lt = DATA.LINK_TYPES[l.type] || DATA.LINK_TYPES.enable;
+        title = `${a.icon} ${a.name} → ${b.icon} ${b.name}`;
+        sub = `【${l.verb}】クリックでつながりを深掘り`;
+        accent = lt.color;
       } else if (h.kind === 'boundary') {
         const b = this.bandMap[h.id];
         if (!b) return;
@@ -1545,6 +1631,28 @@ window.HistoryEarthEngine = (function () {
       ctx.closePath();
     }
 
+    _distToQuadBezier(px, py, p1, cx, cy, p2) {
+      const steps = 12;
+      let minDist = Infinity;
+      let prevX = p1.x;
+      let prevY = p1.y;
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps;
+        const omt = 1 - t;
+        const x = omt * omt * p1.x + 2 * omt * t * cx + t * t * p2.x;
+        const y = omt * omt * p1.y + 2 * omt * t * cy + t * t * p2.y;
+        const dx = x - prevX;
+        const dy = y - prevY;
+        const lenSq = dx * dx + dy * dy;
+        const u = lenSq > 0 ? clamp(((px - prevX) * dx + (py - prevY) * dy) / lenSq, 0, 1) : 0;
+        const d = Math.hypot(px - (prevX + u * dx), py - (prevY + u * dy));
+        if (d < minDist) minDist = d;
+        prevX = x;
+        prevY = y;
+      }
+      return minDist;
+    }
+
     // ---- ヒットテスト ----
     _hitTest(mx, my) {
       if (mx < LEFT_GUTTER || my < TOP_AXIS_H) return null;
@@ -1555,14 +1663,28 @@ window.HistoryEarthEngine = (function () {
           return { kind: 'event', id: it.ev.id };
         }
       }
-      // 2. 帯の境目ノッチ
+      // 2. 矢印の動詞バッジ（クリックでLv.2つながり深掘り）
+      for (let i = this.hitLinkPills.length - 1; i >= 0; i--) {
+        const lp = this.hitLinkPills[i];
+        if (mx >= lp.x && mx <= lp.x + lp.w && my >= lp.y && my <= lp.y + lp.h) {
+          return { kind: 'link', link: lp.link };
+        }
+      }
+      // 3. 帯の境目ノッチ
       for (let i = this.hitNotches.length - 1; i >= 0; i--) {
         const nt = this.hitNotches[i];
         if (Math.hypot(mx - nt.x, my - nt.y) <= nt.r) {
           return { kind: 'boundary', id: nt.band.id, edge: nt.edge };
         }
       }
-      // 3. 状態帯
+      // 4. 因果リンク曲線（ハイライト中のみ）
+      for (let i = this.hitLinks.length - 1; i >= 0; i--) {
+        const lk = this.hitLinks[i];
+        if (this._distToQuadBezier(mx, my, lk.p1, lk.cx, lk.cy, lk.p2) <= 10) {
+          return { kind: 'link', link: lk.link };
+        }
+      }
+      // 5. 状態帯
       for (let i = this.hitBands.length - 1; i >= 0; i--) {
         const b = this.hitBands[i];
         if (mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h) {
@@ -1635,6 +1757,14 @@ window.HistoryEarthEngine = (function () {
             if (!this.bridgeMode) this.clearSelection();
           } else if (hit.kind === 'event') {
             this.selectEvent(hit.id, true);
+          } else if (hit.kind === 'link') {
+            if (!this.bridgeMode) {
+              const curId = (this.selected?.kind === 'event' || this.selected?.kind === 'event-deep')
+                ? this.selected.id
+                : (this.selected?.kind === 'link' ? this.selected.returnEventId : null);
+              const retId = (curId === hit.link.from || curId === hit.link.to) ? curId : hit.link.from;
+              this.selectLink(hit.link, retId);
+            }
           } else if (hit.kind === 'boundary') {
             this.selectBoundary(hit.id, hit.edge);
           } else if (hit.kind === 'band') {

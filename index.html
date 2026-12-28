@@ -87,7 +87,10 @@
             <div class="insp-title" id="insp-title"></div>
             <div class="insp-tags" id="insp-tags"></div>
           </div>
-          <button class="insp-close" id="insp-close" aria-label="閉じる">✕</button>
+          <div class="insp-head-actions">
+            <button class="insp-icon-btn" id="insp-expand" title="パネル幅を広げる／戻す" aria-label="パネル幅切替">⇔</button>
+            <button class="insp-icon-btn" id="insp-close" title="閉じる" aria-label="閉じる">✕</button>
+          </div>
         </div>
         <div class="insp-body" id="insp-body"></div>
       </aside>
@@ -126,6 +129,7 @@
       <div>・<b>ドラッグ / ダブルクリック</b>：自由に飛び回る・一気に寄る</div>
       <div>・<b>上のスライダー</b>：時間を固定したまま「地域 ↔ 分野」へ回転</div>
       <div>・<b>帯の端の白い○</b>：時代が始まった／終わった「境目」をクリック</div>
+      <div>・<b>矢印（動詞タグ）</b>：クリックすると2つの出来事の「間のつながり」を深掘り</div>
       <h4 style="margin-top:9px">矢印の色の意味</h4>
       <div class="legend-row"><span class="legend-line" style="background:#22c55e"></span>可能にした（技術・土台）</div>
       <div class="legend-row"><span class="legend-line" style="background:#f59e0b"></span>必要を生んだ（課題・需要）</div>
@@ -137,6 +141,7 @@
 
   <script src="data.js"></script>
   <script src="engine.js"></script>
+  <script src="deepdive.js"></script>
   <script src="ui.js"></script>
 </body>
 </html>
