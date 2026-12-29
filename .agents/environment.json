@@ -1,0 +1,9 @@
+{
+  "install": "node --check data.js && node --check engine.js && node --check ui.js",
+  "terminals": [
+    {
+      "name": "preview-server",
+      "command": "python3 -m http.server 8765"
+    }
+  ]
+}
